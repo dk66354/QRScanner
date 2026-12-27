@@ -1,3 +1,4 @@
+
 package com.deepak.qrscanner;
 
 import android.Manifest;
@@ -11,6 +12,7 @@ import android.widget.Button;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.ComponentActivity;
 import androidx.annotation.NonNull;
 import androidx.camera.core.Camera;
 import androidx.camera.core.CameraSelector;
@@ -33,9 +35,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-public class MainActivity extends android.app.Activity {
+public class MainActivity extends ComponentActivity {
 
     private static final int CAMERA_PERMISSION_REQUEST = 100;
+
     private PreviewView previewView;
     private TextView resultText;
     private Button torchButton;
@@ -54,6 +57,7 @@ public class MainActivity extends android.app.Activity {
         previewView = findViewById(R.id.previewView);
         resultText = findViewById(R.id.resultText);
         torchButton = findViewById(R.id.torchButton);
+
         Button scanAgainButton = findViewById(R.id.scanAgainButton);
         Button copyButton = findViewById(R.id.copyButton);
         Button shareButton = findViewById(R.id.shareButton);
@@ -64,14 +68,17 @@ public class MainActivity extends android.app.Activity {
                 new BarcodeScannerOptions.Builder()
                         .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
                         .build();
+
         qrScanner = BarcodeScanning.getClient(options);
 
         torchButton.setOnClickListener(v -> toggleTorch());
+
         scanAgainButton.setOnClickListener(v -> {
             scannedData = "";
             scanLocked.set(false);
             resultText.setText("Point the camera at a QR code.");
         });
+
         copyButton.setOnClickListener(v -> copyResult());
         shareButton.setOnClickListener(v -> shareResult());
 
@@ -111,19 +118,28 @@ public class MainActivity extends android.app.Activity {
                                 )
                                 .build();
 
-                imageAnalysis.setAnalyzer(cameraExecutor, this::processImage);
+                imageAnalysis.setAnalyzer(
+                        cameraExecutor, this::processImage
+                );
 
                 CameraSelector cameraSelector =
                         CameraSelector.DEFAULT_BACK_CAMERA;
 
                 cameraProvider.unbindAll();
+
                 camera = cameraProvider.bindToLifecycle(
-                        this, cameraSelector, preview, imageAnalysis
+                        this,
+                        cameraSelector,
+                        preview,
+                        imageAnalysis
                 );
 
             } catch (Exception e) {
-                Toast.makeText(this, "Camera could not start",
-                        Toast.LENGTH_LONG).show();
+                Toast.makeText(
+                        this,
+                        "Camera could not start: " + e.getMessage(),
+                        Toast.LENGTH_LONG
+                ).show();
             }
         }, ContextCompat.getMainExecutor(this));
     }
@@ -135,13 +151,15 @@ public class MainActivity extends android.app.Activity {
         }
 
         android.media.Image mediaImage = imageProxy.getImage();
+
         if (mediaImage == null) {
             imageProxy.close();
             return;
         }
 
         InputImage image = InputImage.fromMediaImage(
-                mediaImage, imageProxy.getImageInfo().getRotationDegrees()
+                mediaImage,
+                imageProxy.getImageInfo().getRotationDegrees()
         );
 
         qrScanner.process(image)
@@ -150,75 +168,116 @@ public class MainActivity extends android.app.Activity {
 
                     for (Barcode barcode : barcodes) {
                         String value = barcode.getRawValue();
-                        if (value != null && !value.trim().isEmpty()
+
+                        if (value != null
+                                && !value.trim().isEmpty()
                                 && scanLocked.compareAndSet(false, true)) {
+
                             scannedData = value;
-                            runOnUiThread(() -> resultText.setText(value));
+
+                            runOnUiThread(() ->
+                                    resultText.setText(value)
+                            );
+
                             break;
                         }
                     }
                 })
                 .addOnFailureListener(e -> {
-                    // Keep scanning; temporary frame errors are ignored.
+                    // Temporary frame errors are ignored.
                 })
                 .addOnCompleteListener(task -> imageProxy.close());
     }
 
     private void toggleTorch() {
-        if (camera == null || !camera.getCameraInfo().hasFlashUnit()) {
-            Toast.makeText(this, "Flashlight not available",
-                    Toast.LENGTH_SHORT).show();
+        if (camera == null
+                || !camera.getCameraInfo().hasFlashUnit()) {
+
+            Toast.makeText(
+                    this,
+                    "Flashlight not available",
+                    Toast.LENGTH_SHORT
+            ).show();
+
             return;
         }
 
         torchEnabled = !torchEnabled;
+
         camera.getCameraControl().enableTorch(torchEnabled);
-        torchButton.setText(torchEnabled ? "Flash ON" : "Flash OFF");
+
+        torchButton.setText(
+                torchEnabled ? "Flash ON" : "Flash OFF"
+        );
     }
 
     private void copyResult() {
         if (scannedData.isEmpty()) {
-            Toast.makeText(this, "No QR data to copy",
-                    Toast.LENGTH_SHORT).show();
+            Toast.makeText(
+                    this,
+                    "No QR data to copy",
+                    Toast.LENGTH_SHORT
+            ).show();
             return;
         }
 
         ClipboardManager clipboard =
-                (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                (ClipboardManager) getSystemService(
+                        Context.CLIPBOARD_SERVICE
+                );
+
         clipboard.setPrimaryClip(
                 ClipData.newPlainText("QR Data", scannedData)
         );
-        Toast.makeText(this, "QR data copied",
-                Toast.LENGTH_SHORT).show();
+
+        Toast.makeText(
+                this,
+                "QR data copied",
+                Toast.LENGTH_SHORT
+        ).show();
     }
 
     private void shareResult() {
         if (scannedData.isEmpty()) {
-            Toast.makeText(this, "No QR data to share",
-                    Toast.LENGTH_SHORT).show();
+            Toast.makeText(
+                    this,
+                    "No QR data to share",
+                    Toast.LENGTH_SHORT
+            ).show();
             return;
         }
 
         Intent intent = new Intent(Intent.ACTION_SEND);
         intent.setType("text/plain");
         intent.putExtra(Intent.EXTRA_TEXT, scannedData);
-        startActivity(Intent.createChooser(intent, "Share QR Data"));
+
+        startActivity(
+                Intent.createChooser(intent, "Share QR Data")
+        );
     }
 
     @Override
     public void onRequestPermissionsResult(
-            int requestCode, @NonNull String[] permissions,
+            int requestCode,
+            @NonNull String[] permissions,
             @NonNull int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+
+        super.onRequestPermissionsResult(
+                requestCode, permissions, grantResults
+        );
 
         if (requestCode == CAMERA_PERMISSION_REQUEST) {
             if (grantResults.length > 0
                     && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+
                 startCamera();
+
             } else {
-                Toast.makeText(this,
+                Toast.makeText(
+                        this,
                         "Camera permission is required to scan QR codes",
-                        Toast.LENGTH_LONG).show();
+                        Toast.LENGTH_LONG
+                ).show();
             }
         }
     }
@@ -226,7 +285,13 @@ public class MainActivity extends android.app.Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        if (cameraExecutor != null) cameraExecutor.shutdown();
-        if (qrScanner != null) qrScanner.close();
+
+        if (cameraExecutor != null) {
+            cameraExecutor.shutdown();
+        }
+
+        if (qrScanner != null) {
+            qrScanner.close();
+        }
     }
 }
