@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.Patterns;
 import android.widget.Button;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -43,7 +44,7 @@ public class MainActivity extends ComponentActivity {
     private PreviewView previewView;
     private TextView resultText;
     private Button torchButton;
-    private Button payButton;
+    private Button actionButton;
 
     private Camera camera;
     private ExecutorService cameraExecutor;
@@ -53,7 +54,10 @@ public class MainActivity extends ComponentActivity {
             new AtomicBoolean(false);
 
     private boolean torchEnabled = false;
+
     private String scannedData = "";
+    private String scannedUpiId = "";
+    private String scannedWebsite = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -63,7 +67,7 @@ public class MainActivity extends ComponentActivity {
         previewView = findViewById(R.id.previewView);
         resultText = findViewById(R.id.resultText);
         torchButton = findViewById(R.id.torchButton);
-        payButton = findViewById(R.id.payButton);
+        actionButton = findViewById(R.id.payButton);
 
         Button scanAgainButton =
                 findViewById(R.id.scanAgainButton);
@@ -74,7 +78,8 @@ public class MainActivity extends ComponentActivity {
         Button shareButton =
                 findViewById(R.id.shareButton);
 
-        payButton.setEnabled(false);
+        actionButton.setText("Pay");
+        actionButton.setEnabled(false);
 
         cameraExecutor = Executors.newSingleThreadExecutor();
 
@@ -87,18 +92,12 @@ public class MainActivity extends ComponentActivity {
 
         torchButton.setOnClickListener(v -> toggleTorch());
 
-        scanAgainButton.setOnClickListener(v -> {
-            scannedData = "";
-            scanLocked.set(false);
-            payButton.setEnabled(false);
-            resultText.setText(
-                    "Point the camera at a UPI QR code."
-            );
-        });
+        scanAgainButton.setOnClickListener(v -> resetScanner());
 
         copyButton.setOnClickListener(v -> copyResult());
         shareButton.setOnClickListener(v -> shareResult());
-        payButton.setOnClickListener(v -> launchUpiPayment());
+
+        actionButton.setOnClickListener(v -> handleAction());
 
         if (hasCameraPermission()) {
             startCamera();
@@ -196,31 +195,7 @@ public class MainActivity extends ComponentActivity {
                                 && !value.trim().isEmpty()
                                 && scanLocked.compareAndSet(false, true)) {
 
-                            String upiId = extractUpiId(value);
-
-                            runOnUiThread(() -> {
-                                if (upiId != null) {
-                                    scannedData = upiId;
-
-                                    resultText.setText(upiId);
-                                    payButton.setEnabled(true);
-
-                                    Toast.makeText(
-                                            this,
-                                            "UPI ID detected",
-                                            Toast.LENGTH_SHORT
-                                    ).show();
-
-                                } else {
-                                    scannedData = "";
-                                    payButton.setEnabled(false);
-
-                                    resultText.setText(
-                                            "This is not a valid UPI payment QR code.\nTap Scan Again."
-                                    );
-                                }
-                            });
-
+                            runOnUiThread(() -> showScannedData(value.trim()));
                             break;
                         }
                     }
@@ -231,9 +206,36 @@ public class MainActivity extends ComponentActivity {
                 .addOnCompleteListener(task -> imageProxy.close());
     }
 
+    private void showScannedData(String value) {
+
+        scannedData = value;
+        scannedUpiId = extractUpiId(value);
+        scannedWebsite = "";
+
+        if (scannedUpiId != null) {
+            resultText.setText(scannedUpiId);
+            actionButton.setText("Pay");
+            actionButton.setEnabled(true);
+
+        } else {
+            scannedWebsite = extractWebsite(value);
+
+            if (scannedWebsite != null) {
+                resultText.setText(scannedWebsite);
+                actionButton.setText("Open ↗");
+                actionButton.setEnabled(true);
+
+            } else {
+                resultText.setText(value);
+                actionButton.setText("Open");
+                actionButton.setEnabled(false);
+            }
+        }
+    }
+
     private String extractUpiId(String rawData) {
         try {
-            Uri uri = Uri.parse(rawData.trim());
+            Uri uri = Uri.parse(rawData);
 
             if (!"upi".equalsIgnoreCase(uri.getScheme())) {
                 return null;
@@ -245,9 +247,7 @@ public class MainActivity extends ComponentActivity {
 
             String upiId = uri.getQueryParameter("pa");
 
-            if (upiId == null) {
-                return null;
-            }
+            if (upiId == null) return null;
 
             upiId = upiId.trim();
 
@@ -264,19 +264,63 @@ public class MainActivity extends ComponentActivity {
         }
     }
 
-    private void launchUpiPayment() {
-        if (scannedData.isEmpty()) {
-            Toast.makeText(
-                    this,
-                    "Please scan a valid UPI QR code first",
-                    Toast.LENGTH_SHORT
-            ).show();
-            return;
+    private String extractWebsite(String value) {
+        try {
+            String candidate = value.trim();
+
+            if (candidate.contains(" ")
+                    || candidate.contains("\n")
+                    || candidate.contains("\t")) {
+                return null;
+            }
+
+            if (candidate.matches("(?i)^www\\..+")) {
+                candidate = "https://" + candidate;
+            } else if (!candidate.matches("(?i)^https?://.*")) {
+                if (!Patterns.WEB_URL.matcher(candidate).matches()) {
+                    return null;
+                }
+                candidate = "https://" + candidate;
+            }
+
+            Uri uri = Uri.parse(candidate);
+
+            String scheme = uri.getScheme();
+            String host = uri.getHost();
+
+            if (scheme == null || host == null) return null;
+
+            if (!scheme.equalsIgnoreCase("http")
+                    && !scheme.equalsIgnoreCase("https")) {
+                return null;
+            }
+
+            if (!host.contains(".")) return null;
+
+            return candidate;
+
+        } catch (Exception e) {
+            return null;
         }
+    }
+
+    private void handleAction() {
+
+        if (scannedUpiId != null) {
+            launchUpiPayment();
+
+        } else if (scannedWebsite != null) {
+            openWebsite();
+        }
+    }
+
+    private void launchUpiPayment() {
+
+        if (scannedUpiId == null) return;
 
         Uri paymentUri = Uri.parse("upi://pay")
                 .buildUpon()
-                .appendQueryParameter("pa", scannedData)
+                .appendQueryParameter("pa", scannedUpiId)
                 .appendQueryParameter("cu", "INR")
                 .build();
 
@@ -285,13 +329,13 @@ public class MainActivity extends ComponentActivity {
                 paymentUri
         );
 
-        Intent chooser = Intent.createChooser(
-                paymentIntent,
-                "Choose UPI Payment App"
-        );
-
         try {
-            startActivity(chooser);
+            startActivity(
+                    Intent.createChooser(
+                            paymentIntent,
+                            "Choose UPI Payment App"
+                    )
+            );
         } catch (Exception e) {
             Toast.makeText(
                     this,
@@ -301,7 +345,49 @@ public class MainActivity extends ComponentActivity {
         }
     }
 
+    private void openWebsite() {
+
+        if (scannedWebsite == null) return;
+
+        Intent browserIntent = new Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse(scannedWebsite)
+        );
+
+        try {
+            startActivity(
+                    Intent.createChooser(
+                            browserIntent,
+                            "Open with browser"
+                    )
+            );
+        } catch (Exception e) {
+            Toast.makeText(
+                    this,
+                    "No compatible browser found",
+                    Toast.LENGTH_LONG
+            ).show();
+        }
+    }
+
+    private void resetScanner() {
+
+        scannedData = "";
+        scannedUpiId = null;
+        scannedWebsite = null;
+
+        actionButton.setText("Pay");
+        actionButton.setEnabled(false);
+
+        resultText.setText(
+                "Point the camera at a QR code."
+        );
+
+        scanLocked.set(false);
+    }
+
     private void toggleTorch() {
+
         if (camera == null
                 || !camera.getCameraInfo().hasFlashUnit()) {
 
@@ -324,14 +410,19 @@ public class MainActivity extends ComponentActivity {
     }
 
     private void copyResult() {
+
         if (scannedData.isEmpty()) {
             Toast.makeText(
                     this,
-                    "No UPI ID to copy",
+                    "No QR data to copy",
                     Toast.LENGTH_SHORT
             ).show();
             return;
         }
+
+        String copyValue = scannedUpiId != null
+                ? scannedUpiId
+                : scannedData;
 
         ClipboardManager clipboard =
                 (ClipboardManager) getSystemService(
@@ -339,32 +430,37 @@ public class MainActivity extends ComponentActivity {
                 );
 
         clipboard.setPrimaryClip(
-                ClipData.newPlainText("UPI ID", scannedData)
+                ClipData.newPlainText("QR Data", copyValue)
         );
 
         Toast.makeText(
                 this,
-                "UPI ID copied",
+                "QR data copied",
                 Toast.LENGTH_SHORT
         ).show();
     }
 
     private void shareResult() {
+
         if (scannedData.isEmpty()) {
             Toast.makeText(
                     this,
-                    "No UPI ID to share",
+                    "No QR data to share",
                     Toast.LENGTH_SHORT
             ).show();
             return;
         }
 
+        String shareValue = scannedUpiId != null
+                ? scannedUpiId
+                : scannedData;
+
         Intent intent = new Intent(Intent.ACTION_SEND);
         intent.setType("text/plain");
-        intent.putExtra(Intent.EXTRA_TEXT, scannedData);
+        intent.putExtra(Intent.EXTRA_TEXT, shareValue);
 
         startActivity(
-                Intent.createChooser(intent, "Share UPI ID")
+                Intent.createChooser(intent, "Share QR Data")
         );
     }
 

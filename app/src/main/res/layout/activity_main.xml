@@ -129,7 +129,7 @@
             android:layout_width="72dp"
             android:layout_height="46dp"
             android:layout_marginStart="8dp"
-            android:text="Pay"
+            android:text="Action"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
             android:backgroundTint="#16803C"
